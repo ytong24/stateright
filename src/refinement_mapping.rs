@@ -29,12 +29,12 @@ where
     C: Model,
     A: Model,
 {
-    /// Auxiliary / history state carried alongside the concrete execution.
+    /// Auxiliary state carried alongside the concrete execution.
     /// Needed whenever the refinement mapping cannot be determined from
     /// the current concrete state alone.
     type AuxState;
 
-    /// The observable interface — the contract the refinement preserves.
+    /// The observable interface.
     type Observable: Clone + Eq + Debug;
 
     fn abstract_model(&self) -> &A;
@@ -50,20 +50,16 @@ where
     ) -> Self::AuxState;
 
     /// The refinement mapping `f`: pick the abstract-state representative
-    /// for this `(concrete, aux)` pair. Load-bearing for L-simulation
-    /// search — the check needs a concrete `A::State` to pass to
-    /// `abstract_model.next_states(...)`.
+    /// for this `(concrete, aux)` pair.
     fn refinement_map(&self, concrete: &C::State, aux: &Self::AuxState) -> A::State;
 
-    /// Project an abstract state to its observable interface. Called on
-    /// both sides of the refinement check:
-    ///
-    /// - concrete observations flow through `observe(refinement_map(c, aux))`
-    /// - abstract observations flow through `observe(a)` directly.
+    /// Project an abstract state to its observable interface.
     fn observe(&self, a: &A::State) -> Self::Observable;
 }
 
-#[derive(Debug, Clone, Hash, PartialEq)]
+// `Debug`, `Clone`, `Hash`, and `PartialEq` are implemented by hand below: deriving them would
+// also require `C`, `A`, and `Map` themselves to implement the trait, which e.g. `ActorModel`
+// does not.
 pub struct RefinementModelState<C, A, Map>
 where
     C: Model,
@@ -78,6 +74,81 @@ where
     // only need the previous and current mapped abstract states to verify
     // simulation. `prev` is `None` at initial states; non-`None` afterwards.
     prev_mapped_abstract_state: Option<A::State>,
+}
+
+impl<C, A, Map> Debug for RefinementModelState<C, A, Map>
+where
+    C: Model,
+    C::State: Debug,
+    A: Model,
+    A::State: Debug,
+    Map: RefinementMapping<C, A>,
+    Map::AuxState: Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RefinementModelState")
+            .field("concrete_state", &self.concrete_state)
+            .field("aux_state", &self.aux_state)
+            .field("mapped_abstract_state", &self.mapped_abstract_state)
+            .field(
+                "prev_mapped_abstract_state",
+                &self.prev_mapped_abstract_state,
+            )
+            .finish()
+    }
+}
+
+impl<C, A, Map> Clone for RefinementModelState<C, A, Map>
+where
+    C: Model,
+    C::State: Clone,
+    A: Model,
+    A::State: Clone,
+    Map: RefinementMapping<C, A>,
+    Map::AuxState: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            concrete_state: self.concrete_state.clone(),
+            aux_state: self.aux_state.clone(),
+            mapped_abstract_state: self.mapped_abstract_state.clone(),
+            prev_mapped_abstract_state: self.prev_mapped_abstract_state.clone(),
+        }
+    }
+}
+
+impl<C, A, Map> Hash for RefinementModelState<C, A, Map>
+where
+    C: Model,
+    C::State: Hash,
+    A: Model,
+    A::State: Hash,
+    Map: RefinementMapping<C, A>,
+    Map::AuxState: Hash,
+{
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.concrete_state.hash(state);
+        self.aux_state.hash(state);
+        self.mapped_abstract_state.hash(state);
+        self.prev_mapped_abstract_state.hash(state);
+    }
+}
+
+impl<C, A, Map> PartialEq for RefinementModelState<C, A, Map>
+where
+    C: Model,
+    C::State: PartialEq,
+    A: Model,
+    A::State: PartialEq,
+    Map: RefinementMapping<C, A>,
+    Map::AuxState: PartialEq,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.concrete_state == other.concrete_state
+            && self.aux_state == other.aux_state
+            && self.mapped_abstract_state == other.mapped_abstract_state
+            && self.prev_mapped_abstract_state == other.prev_mapped_abstract_state
+    }
 }
 
 #[derive(Debug)]
